@@ -2,47 +2,63 @@ package currency
 
 import java.io.File
 import java.io.FileNotFoundException
+import java.time.LocalDate
+import java.time.format.ResolverStyle
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class FileManager {
+
+    private val strictDateFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd")
+        .withResolverStyle(ResolverStyle.STRICT)
+
+    private fun isValidDate(date: String): Boolean {
+        if (date.length != 10) return false
+        return try {
+            LocalDate.parse(date, strictDateFormatter)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun splitCsv(line: String): List<String> {
         val delim = if (line.contains(';')) ';' else ','
         return line.trimEnd('\r').split(delim)
     }
 
-    private fun parseAndValidateLine(
-        line: String,
-        lineNumber: Int,
-        prevDate: String?
-    ): Transaction {
+    private fun parseStrictDouble(str: String, lineNumber: Int, fieldName: String): Double {
+        if (str.isEmpty() || str[0].isWhitespace()) {
+            throw IllegalArgumentException("Строка $lineNumber: некорректное число в поле '$fieldName'")
+        }
+        return str.toDoubleOrNull()
+            ?: throw IllegalArgumentException("Строка $lineNumber: некорректное числовое значение '$str' в поле '$fieldName'")
+    }
+
+    private fun parseLine(line: String, lineNumber: Int): Transaction {
         val cols = splitCsv(line)
-        require(cols.size == 6) { "Ошибка формата в строке $lineNumber" }
+        require(cols.size == 6) { "Строка $lineNumber: ожидалось 6 колонок, получено ${cols.size}" }
 
         val date = cols[0]
-        require(date.length == 10 && date[4] == '-' && date[7] == '-') {
-            "Некорректная дата в строке $lineNumber"
-        }
-        if (prevDate != null && date < prevDate) {
-            throw IllegalArgumentException("Нарушена хронология в строке $lineNumber")
+        require(isValidDate(date)) {
+            "Строка $lineNumber: некорректная календарная дата '$date'"
         }
 
         val opType = when (cols[1]) {
             "BUY" -> OperationType.BUY
             "SELL" -> OperationType.SELL
-            else -> throw IllegalArgumentException("Неизвестный тип операции в строке $lineNumber")
+            else -> throw IllegalArgumentException("Строка $lineNumber: неизвестный тип операции '${cols[1]}'")
         }
 
         val currency = cols[2]
-        val amount = cols[3].toDoubleOrNull()
-            ?: throw IllegalArgumentException("Некорректное количество в строке $lineNumber")
-        val rate = cols[4].toDoubleOrNull()
-            ?: throw IllegalArgumentException("Некорректный курс в строке $lineNumber")
-        val fee = cols[5].toDoubleOrNull()
-            ?: throw IllegalArgumentException("Некорректная комиссия в строке $lineNumber")
+        require(currency.isNotEmpty()) { "Строка $lineNumber: не указан код валюты" }
 
-        require(currency.isNotEmpty() && amount > 0.0 && rate > 0.0 && fee >= 0.0) {
-            "Некорректные числовые поля в строке $lineNumber"
+        val amount = parseStrictDouble(cols[3], lineNumber, "amount")
+        val rate = parseStrictDouble(cols[4], lineNumber, "rate")
+        val fee = parseStrictDouble(cols[5], lineNumber, "fee")
+
+        require(amount > 0.0 && rate > 0.0 && fee >= 0.0) {
+            "Строка $lineNumber: значения amount и rate должны быть > 0, а fee >= 0"
         }
 
         return Transaction(date, opType, currency, amount, rate, fee)
@@ -51,26 +67,23 @@ class FileManager {
     fun readTransactions(filePath: String): List<Transaction> {
         val file = File(filePath)
         if (!file.exists() || !file.canRead()) {
-            throw FileNotFoundException("FileNotFoundError: не удалось открыть $filePath")
+            throw FileNotFoundException("FileNotFoundError: не удалось открыть файл $filePath")
         }
 
         val result = mutableListOf<Transaction>()
-        var prevDate: String? = null
-
         file.readLines(Charsets.UTF_8).forEachIndexed { index, rawLine ->
             val lineNum = index + 1
             if (lineNum == 1 || rawLine.isBlank()) return@forEachIndexed
-            val tx = parseAndValidateLine(rawLine, lineNum, prevDate)
-            prevDate = tx.date
-            result.add(tx)
+            result.add(parseLine(rawLine, lineNum))
         }
-        return result
+
+        return result.sortedBy { it.date }
     }
 
     fun readCurrentRates(filePath: String): Map<String, Double> {
         val file = File(filePath)
         if (!file.exists() || !file.canRead()) {
-            throw FileNotFoundException("FileNotFoundError: не удалось открыть $filePath")
+            throw FileNotFoundException("FileNotFoundError: не удалось открыть файл $filePath")
         }
 
         val rates = mutableMapOf<String, Double>()
@@ -78,10 +91,11 @@ class FileManager {
             val lineNum = index + 1
             if (lineNum == 1 || rawLine.isBlank()) return@forEachIndexed
             val cols = splitCsv(rawLine)
-            val rate = cols.getOrNull(1)?.toDoubleOrNull()
-            require(cols.size == 2 && rate != null && rate > 0.0) {
-                "Ошибка в файле курсов, строка $lineNum"
+            require(cols.size == 2 && cols[0].isNotEmpty()) {
+                "Строка $lineNum: неверный формат справочника курсов"
             }
+            val rate = parseStrictDouble(cols[1], lineNum, "rate")
+            require(rate > 0.0) { "Строка $lineNum: курс валюты должен быть больше 0" }
             rates[cols[0]] = rate
         }
         return rates
@@ -103,7 +117,7 @@ class FileManager {
 
         sb.appendLine("\n--- Итоги за период ---")
         sb.appendLine("Реализованный финансовый результат: ${f(report.totalRealizedPnlRub)} RUB")
-        sb.appendLine("Налогооблагаемая база: ${f(report.taxableBaseRub)} RUB")
+        sb.appendLine("Налогооблагаемая база (сальдированная): ${f(report.taxableBaseRub)} RUB")
         sb.appendLine("Суммарные комиссии: ${f(report.totalFeesRub)} RUB\n")
 
         sb.appendLine("--- Текущие остатки ---")

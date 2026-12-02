@@ -11,7 +11,5 @@ public:
     void writeReport(const std::string& filePath, const PortfolioReport& report) const;
 
 private:
-    Transaction parseAndValidateLine(const std::string& line,
-                                     int lineNumber,
-                                     const std::string& prevDate) const;
+    Transaction parseLine(const std::string& line, int lineNumber) const;
 };
