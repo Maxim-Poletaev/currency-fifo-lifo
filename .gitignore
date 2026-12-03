@@ -1,5 +1,31 @@
-# .gitignore
+# Результаты сборки
 bin/
 obj/
+build/
 *.user
+
+# Скомпилированные приложения
+converter
+converter-kt.jar
+
+# Текстовые отчёты программы
 *.txt
+
+# Файлы конфигурации CMake
+!CMakeLists.txt
+
+# Gradle и Kotlin
+.gradle/
+.kotlin/
+
+# Gradle Wrapper
+!kotlin/gradle/wrapper/gradle-wrapper.jar
+
+# Служебные файлы macOS
+.DS_Store
+
+# Локальные настройки редактора
+.vscode/
+
+# Локальные результаты тестирования
+testing_results/
