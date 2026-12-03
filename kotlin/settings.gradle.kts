@@ -1,0 +1,1 @@
+rootProject.name = "currency-fifo-lifo-kotlin"
